@@ -1,0 +1,4 @@
+opencv-python
+numpy
+# only for a trained model:
+# ultralytics
