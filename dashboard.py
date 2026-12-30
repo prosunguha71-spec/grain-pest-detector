@@ -22,16 +22,32 @@ main{max-width:960px;margin:auto;padding:20px}h1{margin:0}h2{font-size:16px;marg
 .big{font-size:32px;font-weight:700}.status{color:#fff;padding:14px 16px;border-radius:12px;margin-top:16px;font-weight:600}
 img{max-width:100%;border-radius:8px}.chart{display:flex;align-items:flex-end;gap:4px;height:140px}
 .chart div{flex:1;max-width:32px;min-height:2px;border-radius:3px 3px 0 0}
+.btn{display:inline-block;margin-right:12px;padding:12px 22px;border-radius:10px;border:0;
+background:linear-gradient(135deg,#2aa45c,#17693a);color:#fff;font-weight:600;cursor:pointer;
+box-shadow:0 4px 12px #1f8a4c55;transition:transform .15s,filter .15s}
+.btn:hover{transform:translateY(-2px);filter:brightness(1.1)}.btn:active{transform:scale(.96)}
+.btn:focus-within{outline:3px solid #7ddba3}
+.file{position:absolute;opacity:0;width:1px;height:1px}
 table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:7px;border-bottom:1px solid #8883}
 """
 
 UPLOAD = """<div class='card'><h2>Check a photo</h2>
-<input type='file' id='file' accept='image/jpeg,image/png'> <small id='msg'>Choose a JPG or PNG</small></div>"""
+<label class='btn'>&#128247; Upload grain photo<input class='file' type='file' id='file' accept='image/jpeg,image/png'></label> <small id='msg'>Choose a JPG or PNG</small></div>"""
 
 SCRIPT = """<script>
 const input = document.getElementById('file'), msg = document.getElementById('msg');
 let busy = false;
-input.onclick = () => busy = true;
+function clickSound() {
+  const audio = new AudioContext(), tone = audio.createOscillator(), volume = audio.createGain();
+  tone.frequency.value = 880;
+  volume.gain.setValueAtTime(0.2, audio.currentTime);
+  volume.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.15);
+  tone.connect(volume).connect(audio.destination);
+  tone.start();
+  tone.stop(audio.currentTime + 0.15);
+  tone.onended = () => audio.close();
+}
+input.onclick = () => { busy = true; clickSound(); };
 input.oncancel = () => busy = false;
 input.onchange = async () => {
   if (!input.files.length) return;
