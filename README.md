@@ -39,3 +39,14 @@ Set TG_TOKEN and TG_CHAT_ID from a Telegram bot.
 
 ## Limitations
 Without a trained model, any small dark object is counted. For real use, label insect photos, run train.py, then use `python main.py --model best.pt`.
+
+## Screenshot
+![Dashboard](screenshot.png)
+
+Upload a photo on the dashboard to check it. Tested on simulated images only.
+
+## Screenshots
+![Detection](screenshot.png)
+![History](screenshot2.png)
+
+Tested on simulated images only.
