@@ -17,9 +17,11 @@ def send(message):
     print("ALERT:", message)
     token, chat = os.getenv("TG_TOKEN"), os.getenv("TG_CHAT_ID")
     if not (token and chat):
-        return
+        return False
     data = urllib.parse.urlencode({"chat_id": chat, "text": message}).encode()
     try:
         urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", data, timeout=10)
     except OSError as error:
         print("Telegram failed:", error)
+        return False
+    return True

@@ -30,6 +30,7 @@ box-shadow:0 4px 12px #1f8a4c55;transition:transform .15s,filter .15s}
 .btn:focus-within{outline:3px solid #7ddba3}
 .file{position:absolute;opacity:0;width:1px;height:1px}
 table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:7px;border-bottom:1px solid #8883}
+a.btn{text-decoration:none}input[type=number]{width:90px;padding:8px;margin:0 12px 8px 6px;border-radius:8px;border:1px solid #8886;background:var(--card);color:var(--text)}
 """
 
 UPLOAD = """<div class='card'><h2>Check a photo</h2>
@@ -37,6 +38,33 @@ UPLOAD = """<div class='card'><h2>Check a photo</h2>
 
 SCRIPT = """<script>
 const input = document.getElementById('file'), msg = document.getElementById('msg');
+const temp = document.getElementById('temp'), hum = document.getElementById('hum');
+function climate() {
+  const t = parseFloat(temp.value), h = parseFloat(hum.value), out = document.getElementById('climate');
+  if (isNaN(t) || isNaN(h) || h < 0 || h > 100) { out.textContent = 'Enter temperature and humidity (0 to 100).'; out.style.color = ''; return; }
+  let text = 'Low risk: conditions are less favourable for insects.', colour = 'var(--ok)';
+  if (t >= 25 && t <= 35 && h >= 65) { text = 'High risk: warm and humid. Check the grain often and dry it.'; colour = 'var(--bad)'; }
+  else if (t >= 15 && t <= 35 && h >= 40) { text = 'Medium risk: insects can breed. Keep the grain dry and cool.'; colour = '#c98a12'; }
+  out.textContent = text; out.style.color = colour;
+}
+for (const box of [temp, hum]) {
+  try { box.value = localStorage.getItem(box.id) || ''; } catch (error) {}
+  box.oninput = () => { try { localStorage.setItem(box.id, box.value); } catch (error) {} climate(); };
+}
+climate();
+const test = document.getElementById('test');
+test.onclick = async () => {
+  const note = document.getElementById('phone');
+  note.textContent = 'Sending...';
+  busy = true;
+  try {
+    const reply = await fetch('/test-alert', {method: 'POST', headers: {'X-Upload': '1'}});
+    note.textContent = reply.ok ? 'Test message sent. Check Telegram.' : 'Not sent. Set TG_TOKEN and TG_CHAT_ID, then restart.';
+  } catch (error) {
+    note.textContent = 'Is the dashboard still running?';
+  }
+  busy = false;
+};
 let busy = false;
 function clickSound() {
   const audio = new AudioContext(), tone = audio.createOscillator(), volume = audio.createGain();
@@ -63,7 +91,7 @@ input.onchange = async () => {
   }
   busy = false;
 };
-setInterval(() => { if (!busy) location.reload(); }, 10000);
+setInterval(() => { if (!busy && ![temp, hum].includes(document.activeElement)) location.reload(); }, 10000);
 </script>"""
 
 
@@ -94,6 +122,40 @@ def colour(count):
     return "var(--bad)" if count >= config.THRESHOLD else "var(--ok)"
 
 
+def risk(count):
+    """Returns (level, advice, colour) for the latest count."""
+    if count >= config.THRESHOLD:
+        return "Danger", "Inspect the sack now and separate the affected grain.", "var(--bad)"
+    if count > 0:
+        return "Watch", "A few insects seen. Check again soon and keep the grain dry.", "#c98a12"
+    return "Safe", "No insects seen in the latest photo. Keep checking regularly.", "var(--ok)"
+
+
+def change(counts):
+    if len(counts) < 2:
+        return "-"
+    difference = counts[-1] - counts[-2]
+    if difference == 0:
+        return "No change"
+    return f"&#9650; {difference} more" if difference > 0 else f"&#9660; {-difference} fewer"
+
+
+def tools():
+    ready = bool(os.getenv("TG_TOKEN") and os.getenv("TG_CHAT_ID"))
+    state = "Set up" if ready else "Not set up yet"
+    return (
+        "<div class='card'><h2>Storage conditions</h2>"
+        "<label>Temperature &deg;C<input type='number' id='temp' step='0.1'></label>"
+        "<label>Humidity %<input type='number' id='hum' min='0' max='100'></label>"
+        "<div id='climate'></div><small>A simple guide, not a measurement of insects.</small></div>"
+        "<div class='card'><h2>Phone alerts</h2>"
+        "<button class='btn' id='test'>Send test alert</button>"
+        f"<small id='phone'>{state}</small></div>"
+        "<div class='card'><h2>History</h2>"
+        "<a class='btn' href='/history.csv' download>Download history</a>"
+        "<small>Opens in Excel</small></div>")
+
+
 def page():
     rows = storage.history()
     if not rows:
@@ -101,8 +163,7 @@ def page():
     else:
         counts = [int(r["count"]) for r in rows]
         now, top = counts[-1], max(counts + [1])
-        status = ("Warning: inspect the grain" if now >= config.THRESHOLD
-                  else "Below the warning level")
+        level, advice, shade = risk(now)
         bars = "".join(
             f"<div title='{r['time'].replace('T', ' ')}: {c}' "
             f"style='height:{c * 100 // top}%;background:{colour(c)}'></div>"
@@ -112,8 +173,9 @@ def page():
             f"<td style='color:{colour(c)}'>{'Warning' if c >= config.THRESHOLD else 'Normal'}</td></tr>"
             for r, c in list(zip(rows, counts))[::-1][:8])
         body = (
-            f"<div class='status' style='background:{colour(now)}'>{status}</div><div class='grid'>"
-            + card("Latest count", now) + card("Highest (recent)", max(counts))
+            f"<div class='status' style='background:{shade}'>{level}: {advice}</div><div class='grid'>"
+            + card("Latest count", now) + card("Since last photo", change(counts))
+            + card("Highest (recent)", max(counts))
             + card("Average (recent)", f"{sum(counts) / len(counts):.1f}")
             + card("Warning level", config.THRESHOLD)
             + "</div><div class='card'><h2>Latest photo</h2><img src='/latest.jpg' alt='Latest sample'></div>"
@@ -124,7 +186,7 @@ def page():
             "<meta name='viewport' content='width=device-width,initial-scale=1'>"
             f"<title>Grain Pest Monitor</title><style>{STYLE}</style>"
             "<main><h1>Grain Pest Monitor</h1><small>Stored rice and wheat</small>"
-            f"{UPLOAD}{body}</main>{SCRIPT}")
+            f"{UPLOAD}{body}{tools()}</main>{SCRIPT}")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -139,12 +201,19 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/latest.jpg" and os.path.exists(config.PHOTO_FILE):
             with open(config.PHOTO_FILE, "rb") as f:
                 self.reply(f.read(), "image/jpeg")
+        elif path == "/history.csv" and os.path.exists(config.CSV_FILE):
+            with open(config.CSV_FILE, "rb") as f:
+                self.reply(f.read(), "text/csv")
         elif path == "/":
             self.reply(page().encode(), "text/html; charset=utf-8")
         else:
             self.send_error(404)
 
     def do_POST(self):
+        if self.path == "/test-alert" and self.headers.get("X-Upload") == "1":
+            if alerts.send("Test alert from your grain pest detector."):
+                return self.reply(b"ok", "text/plain")
+            return self.send_error(503)
         size = int(self.headers.get("Content-Length", 0))
         if self.path != "/upload" or self.headers.get("X-Upload") != "1" or not 0 < size <= 15_000_000:
             return self.send_error(400)
