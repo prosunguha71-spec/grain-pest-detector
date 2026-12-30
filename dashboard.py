@@ -1,9 +1,16 @@
-"""Web dashboard. Run: python dashboard.py, then open http://localhost:8000"""
+"""Web dashboard with photo upload. Run: python dashboard.py, then open http://localhost:8000"""
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import cv2
+import numpy as np
+
+import alerts
 import config
 import storage
+from detector import Detector, draw
+
+detector = Detector()   # after training, use Detector("best.pt")
 
 STYLE = """
 :root{color-scheme:light dark;--bg:#f4f6f4;--card:#fff;--text:#17211b;--muted:#66736b;--ok:#1f8a4c;--bad:#c83a32}
@@ -18,6 +25,49 @@ img{max-width:100%;border-radius:8px}.chart{display:flex;align-items:flex-end;ga
 table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:7px;border-bottom:1px solid #8883}
 """
 
+UPLOAD = """<div class='card'><h2>Check a photo</h2>
+<input type='file' id='file' accept='image/jpeg,image/png'> <small id='msg'>Choose a JPG or PNG</small></div>"""
+
+SCRIPT = """<script>
+const input = document.getElementById('file'), msg = document.getElementById('msg');
+let busy = false;
+input.onclick = () => busy = true;
+input.oncancel = () => busy = false;
+input.onchange = async () => {
+  if (!input.files.length) return;
+  busy = true;
+  msg.textContent = 'Checking...';
+  try {
+    const reply = await fetch('/upload', {method: 'POST', headers: {'X-Upload': '1'}, body: input.files[0]});
+    if (reply.ok) location.reload();
+    else msg.textContent = 'Could not read that picture.';
+  } catch (error) {
+    msg.textContent = 'Upload failed. Is the dashboard still running?';
+  }
+  busy = false;
+};
+setInterval(() => { if (!busy) location.reload(); }, 10000);
+</script>"""
+
+
+def check_photo(data):
+    """Counts insects in an uploaded picture. Returns False if it is not a picture."""
+    frame = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    if frame is None:
+        return False
+    height, width = frame.shape[:2]
+    if width > 640:
+        frame = cv2.resize(frame, (640, height * 640 // width))
+    boxes = detector.detect(frame)
+    count = len(boxes)
+    rows = storage.history(1)
+    previous = int(rows[-1]["count"]) if rows else None
+    cv2.imwrite(config.PHOTO_FILE, draw(frame, boxes))
+    storage.save(count)
+    if alerts.should_alert(count, previous):
+        alerts.send(f"Pest warning: {count} insects detected. Check the grain.")
+    return True
+
 
 def card(title, value):
     return f"<div class='card'><small>{title}</small><div class='big'>{value}</div></div>"
@@ -30,7 +80,7 @@ def colour(count):
 def page():
     rows = storage.history()
     if not rows:
-        body = "<div class='card'>No readings yet. Run main.py first.</div>"
+        body = "<div class='card'>No readings yet. Upload a photo.</div>"
     else:
         counts = [int(r["count"]) for r in rows]
         now, top = counts[-1], max(counts + [1])
@@ -52,27 +102,39 @@ def page():
             + "</div><div class='card'><h2>Latest photo</h2><img src='/latest.jpg' alt='Latest sample'></div>"
             f"<div class='card'><h2>Count trend</h2><div class='chart'>{bars}</div></div>"
             "<div class='card'><h2>Recent readings</h2><table><tr><th>Time</th><th>Count</th>"
-            f"<th>Status</th></tr>{table}</table></div>"
-            f"<p><small>Last check: {rows[-1]['time'].replace('T', ' ')}</small></p>")
-    return ("<!doctype html><meta charset='utf-8'><meta http-equiv='refresh' content='10'>"
+            f"<th>Status</th></tr>{table}</table></div>")
+    return ("<!doctype html><meta charset='utf-8'>"
             "<meta name='viewport' content='width=device-width,initial-scale=1'>"
             f"<title>Grain Pest Monitor</title><style>{STYLE}</style>"
-            f"<main><h1>Grain Pest Monitor</h1><small>Stored rice and wheat · refreshes every 10 s</small>{body}</main>")
+            "<main><h1>Grain Pest Monitor</h1><small>Stored rice and wheat</small>"
+            f"{UPLOAD}{body}</main>{SCRIPT}")
 
 
 class Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        if self.path == "/latest.jpg" and os.path.exists(config.PHOTO_FILE):
-            with open(config.PHOTO_FILE, "rb") as f:
-                body, kind = f.read(), "image/jpeg"
-        elif self.path == "/":
-            body, kind = page().encode(), "text/html; charset=utf-8"
-        else:
-            return self.send_error(404)
+    def reply(self, body, kind):
         self.send_response(200)
         self.send_header("Content-Type", kind)
         self.end_headers()
         self.wfile.write(body)
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path == "/latest.jpg" and os.path.exists(config.PHOTO_FILE):
+            with open(config.PHOTO_FILE, "rb") as f:
+                self.reply(f.read(), "image/jpeg")
+        elif path == "/":
+            self.reply(page().encode(), "text/html; charset=utf-8")
+        else:
+            self.send_error(404)
+
+    def do_POST(self):
+        size = int(self.headers.get("Content-Length", 0))
+        if self.path != "/upload" or self.headers.get("X-Upload") != "1" or not 0 < size <= 15_000_000:
+            return self.send_error(400)
+        if check_photo(self.rfile.read(size)):
+            self.reply(b"ok", "text/plain")
+        else:
+            self.send_error(400)
 
 
 if __name__ == "__main__":
