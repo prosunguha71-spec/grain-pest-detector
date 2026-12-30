@@ -10,7 +10,8 @@ import config
 import storage
 from detector import Detector, draw
 
-detector = Detector()   # after training, use Detector("best.pt")
+# Uses your trained model when ROBOFLOW_API_KEY is set, otherwise the basic dark-spot mode.
+detector = Detector("roboflow" if os.getenv("ROBOFLOW_API_KEY") else None)
 
 STYLE = """
 :root{color-scheme:light dark;--bg:#f4f6f4;--card:#fff;--text:#17211b;--muted:#66736b;--ok:#1f8a4c;--bad:#c83a32}
@@ -56,7 +57,7 @@ input.onchange = async () => {
   try {
     const reply = await fetch('/upload', {method: 'POST', headers: {'X-Upload': '1'}, body: input.files[0]});
     if (reply.ok) location.reload();
-    else msg.textContent = 'Could not read that picture.';
+    else msg.textContent = 'Could not check that picture. Look at the terminal.';
   } catch (error) {
     msg.textContent = 'Upload failed. Is the dashboard still running?';
   }
@@ -72,7 +73,7 @@ def check_photo(data):
     if frame is None:
         return False
     height, width = frame.shape[:2]
-    if width > 640:
+    if width > 640 and not detector.key:
         frame = cv2.resize(frame, (640, height * 640 // width))
     boxes = detector.detect(frame)
     count = len(boxes)
@@ -147,12 +148,18 @@ class Handler(BaseHTTPRequestHandler):
         size = int(self.headers.get("Content-Length", 0))
         if self.path != "/upload" or self.headers.get("X-Upload") != "1" or not 0 < size <= 15_000_000:
             return self.send_error(400)
-        if check_photo(self.rfile.read(size)):
+        try:
+            checked = check_photo(self.rfile.read(size))
+        except RuntimeError as error:
+            print(error)
+            return self.send_error(502)
+        if checked:
             self.reply(b"ok", "text/plain")
         else:
             self.send_error(400)
 
 
 if __name__ == "__main__":
+    print("Mode:", "trained model" if detector.key else "basic (dark spots)")
     print(f"Dashboard running at http://localhost:{config.PORT}  (Ctrl+C to stop)")
     ThreadingHTTPServer(("0.0.0.0", config.PORT), Handler).serve_forever()
