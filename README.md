@@ -50,3 +50,8 @@ Upload a photo on the dashboard to check it. Tested on simulated images only.
 ![History](screenshot2.png)
 
 Tested on simulated images only.
+
+## Trained model result
+![Model result](model-result.jpg)
+
+Tested on a dataset image. Photo from [rice grain pests large](https://universe.roboflow.com/rice-grain-pest-dataset/rice-grain-pests-large) by Rice Grain Pest Dataset, CC BY 4.0, with detection boxes added.
