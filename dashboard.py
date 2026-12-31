@@ -1,4 +1,6 @@
 """Web dashboard with photo upload. Run: python dashboard.py, then open http://localhost:8000"""
+import base64
+import hmac
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -679,7 +681,31 @@ def page():
             f"{UPLOAD}{body}{tools()}</main>{SCRIPT}")
 
 
+# Online hosts give the port in PORT. APP_PASSWORD locks the whole website.
+PORT = int(os.getenv("PORT", config.PORT))
+PASSWORD = os.getenv("APP_PASSWORD", "")
+
+
 class Handler(BaseHTTPRequestHandler):
+    def parse_request(self):
+        """Asks for the password before any page or action."""
+        if not super().parse_request():
+            return False
+        if not PASSWORD:
+            return True
+        try:
+            kind, coded = self.headers.get("Authorization", "").split(" ", 1)
+            given = base64.b64decode(coded).split(b":", 1)[1]
+            if kind == "Basic" and hmac.compare_digest(given, PASSWORD.encode()):
+                return True
+        except (ValueError, IndexError):
+            pass
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="Grain Pest Monitor", charset="UTF-8"')
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return False
+
     def reply(self, body, kind):
         self.send_response(200)
         self.send_header("Content-Type", kind)
@@ -726,6 +752,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    if os.getenv("RENDER") and not PASSWORD:
+        raise SystemExit("Set APP_PASSWORD before putting this online.")
     print("Mode:", "trained model" if detector.key else "basic (dark spots)")
-    print(f"Dashboard running at http://localhost:{config.PORT}  (Ctrl+C to stop)")
-    ThreadingHTTPServer(("0.0.0.0", config.PORT), Handler).serve_forever()
+    print(f"Dashboard running at http://localhost:{PORT}  (Ctrl+C to stop)")
+    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
