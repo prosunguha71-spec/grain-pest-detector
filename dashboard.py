@@ -30,10 +30,27 @@ box-shadow:0 4px 12px #1f8a4c55;transition:transform .15s,filter .15s}
 .btn:focus-within{outline:3px solid #7ddba3}
 .file{position:absolute;opacity:0;width:1px;height:1px}
 table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:7px;border-bottom:1px solid #8883}
-a.btn{text-decoration:none}input[type=number]{width:90px;padding:8px;margin:0 12px 8px 6px;border-radius:8px;border:1px solid #8886;background:var(--card);color:var(--text)}
+a.btn{text-decoration:none}html{scroll-behavior:smooth;scroll-padding-top:60px}
+nav{position:sticky;top:0;z-index:5;display:flex;justify-content:center;gap:6px;flex-wrap:wrap;padding:10px;background:var(--card);box-shadow:0 2px 8px #0003}
+nav a{color:var(--text);text-decoration:none;font-weight:600;padding:7px 16px;border-radius:8px}
+nav a{border:1px solid #8884;transition:transform .15s,background .25s,color .25s;position:relative}
+nav a:hover,nav a:focus-visible{transform:translateY(-2px);border-color:#2aa45c}
+nav a.on{background:linear-gradient(135deg,#2aa45c,#17693a);border-color:transparent;color:#fff}
+nav a.on::after{content:'';position:absolute;left:18%;right:18%;bottom:-8px;height:3px;border-radius:3px;background:#2aa45c;animation:line .35s ease-out}
+@keyframes line{from{transform:scaleX(0)}}
+.scanning{position:relative;overflow:hidden}
+.scanning::after{content:'';position:absolute;left:0;right:0;top:0;height:3px;background:#5ee08f;box-shadow:0 0 16px 4px #5ee08f;animation:sweep .7s ease-in-out 2 alternate forwards;opacity:.9}
+@keyframes sweep{to{top:calc(100% - 3px)}}
+.danger{animation:pulse 1.2s infinite}@keyframes pulse{50%{box-shadow:0 0 0 8px #c83a3266;filter:brightness(1.15)}}
+.fresh .card{animation:rise .5s ease-out backwards}@keyframes rise{from{opacity:0;transform:translateY(16px)}}
+.graphs{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:0 16px}
+.play .chart div{transform-origin:bottom;animation:grow .8s ease-out backwards}@keyframes grow{from{transform:scaleY(0)}}
+.play polyline{stroke-dasharray:1;animation:draw 1.5s ease-out backwards}
+.play circle{animation:dot .4s 1.3s backwards}@keyframes dot{from{opacity:0}}@keyframes draw{from{stroke-dashoffset:1}}
+@media(prefers-reduced-motion:reduce){.danger,.fresh .card,.play .chart div,.play polyline,.play circle{animation:none}html{scroll-behavior:auto}}input[type=number]{width:90px;padding:8px;margin:0 12px 8px 6px;border-radius:8px;border:1px solid #8886;background:var(--card);color:var(--text)}
 """
 
-UPLOAD = """<div class='card'><h2>Check a photo</h2>
+UPLOAD = """<div class='card' id='scan'><h2>Check a photo</h2>
 <label class='btn'>&#128247; Upload grain photo<input class='file' type='file' id='file' accept='image/jpeg,image/png'></label> <small id='msg'>Choose a JPG or PNG</small></div>"""
 
 SCRIPT = """<script>
@@ -91,7 +108,105 @@ input.onchange = async () => {
   }
   busy = false;
 };
+// Count up and slide in only when the readings change, not on every refresh.
+try {
+  const seen = document.querySelector('table')?.textContent || '';
+  if (sessionStorage.getItem('seen') !== seen && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    sessionStorage.setItem('seen', seen);
+    const delay = sessionStorage.getItem('counted') ? 0 : 2700;  // wait for the opening animation
+    sessionStorage.setItem('counted', '1');
+    setTimeout(() => {
+      document.querySelector('main').classList.add('fresh');
+      for (const el of document.querySelectorAll('.big')) {
+        const end = Number(el.textContent);
+        if (!Number.isInteger(end)) continue;
+        const start = performance.now();
+        const step = now => {
+          const part = Math.min(Math.max((now - start) / 900, 0), 1);
+          el.textContent = Math.round(end * part);
+          if (part < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }
+    }, delay);
+  }
+} catch (error) {}
+// Draw the graphs each time they scroll into view, but not again on the 10-second refresh.
+const graphs = document.querySelector('.graphs');
+if (graphs) {
+  const data = document.querySelector('table').textContent;
+  let first = true;
+  new IntersectionObserver(([seen]) => {
+    let drawn = false;
+    try { drawn = first && sessionStorage.getItem('drawn') === data; } catch (error) {}
+    first = false;
+    graphs.classList.toggle('play', seen.isIntersecting && !drawn);
+    if (seen.isIntersecting) try { sessionStorage.setItem('drawn', data); } catch (error) {}
+  }, {threshold: 0.3}).observe(graphs);
+}
+// Menu buttons: highlight the chosen one and give each section its own motion.
+const links = [...document.querySelectorAll('nav a')];
+const mark = hash => links.forEach(a => a.classList.toggle('on', a.hash === (hash || '#home')));
+mark(location.hash);
+const move = (elements, from) => {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  [...elements].forEach((el, i) => el.animate(
+    [{opacity: 0, transform: from}, {opacity: 1, transform: 'none'}],
+    {duration: 500, delay: i * 90, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards'}));
+};
+for (const link of links) link.addEventListener('click', () => {
+  mark(link.hash);
+  if (link.hash === '#home') move(document.querySelector('main').children, 'translateY(24px)');
+  if (link.hash === '#scan') {
+    const box = document.getElementById('scan');
+    box.classList.remove('scanning'); void box.offsetWidth; box.classList.add('scanning');
+    setTimeout(() => box.classList.remove('scanning'), 1500);
+  }
+  const area = document.getElementById('history');
+  if (link.hash === '#history' && area) {
+    area.classList.remove('play'); void area.offsetWidth; area.classList.add('play');
+    move(document.querySelectorAll('tr'), 'translateX(-30px)');
+  }
+  if (link.hash === '#settings') {
+    const first = document.getElementById('settings');
+    move([first, first.nextElementSibling, first.nextElementSibling.nextElementSibling], 'translateX(40px)');
+  }
+});
 setInterval(() => { if (!busy && ![temp, hum].includes(document.activeElement)) location.reload(); }, 10000);
+</script>"""
+
+
+# Opening animation: shown once per browser tab, click to skip.
+INTRO = """<style>
+#intro{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;
+background:#0f2418;color:#f3ead2;cursor:pointer;animation:leave .5s 2.6s forwards}
+#intro h1{margin:22px 0 14px;font-size:30px;text-align:center}
+.sack{position:relative;width:180px;height:120px;overflow:hidden;border-radius:14px;border:2px solid #f3ead255}
+.sack i{position:absolute;width:22px;height:9px;border-radius:50%;background:#e8d9a8}
+.sack b{position:absolute;left:104px;top:62px;width:12px;height:17px;border-radius:50%;background:#7a4a24;
+animation:found .3s 1.4s forwards}
+.sack em{position:absolute;left:0;right:0;top:0;height:3px;background:#5ee08f;box-shadow:0 0 14px #5ee08f;
+animation:scan 2s ease-in-out forwards}
+.load{width:180px;height:5px;background:#ffffff22;border-radius:3px;overflow:hidden}
+.load div{height:100%;background:#5ee08f;transform-origin:left;animation:fill 2.5s ease-out forwards}
+@keyframes scan{from{top:0}to{top:117px}}@keyframes fill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes found{to{box-shadow:0 0 0 3px #ff6b5e}}@keyframes leave{to{opacity:0;visibility:hidden}}
+@media(prefers-reduced-motion:reduce){#intro{display:none}}
+</style>
+<div id='intro'><div class='sack'>
+<i style='left:14px;top:18px;rotate:25deg'></i><i style='left:62px;top:12px;rotate:-20deg'></i><i style='left:118px;top:22px;rotate:40deg'></i>
+<i style='left:30px;top:52px;rotate:-35deg'></i><i style='left:72px;top:44px;rotate:10deg'></i><i style='left:140px;top:58px;rotate:-15deg'></i>
+<i style='left:16px;top:88px;rotate:15deg'></i><i style='left:66px;top:84px;rotate:-40deg'></i><i style='left:132px;top:92px;rotate:30deg'></i>
+<b></b><em></em></div><h1>Grain Pest Monitor</h1><div class='load'><div></div></div></div>
+<script>
+(() => {
+  const intro = document.getElementById('intro');
+  intro.onclick = () => intro.remove();
+  try {
+    if (sessionStorage.getItem('intro')) intro.remove();
+    sessionStorage.setItem('intro', '1');
+  } catch (error) {}
+})();
 </script>"""
 
 
@@ -140,11 +255,49 @@ def change(counts):
     return f"&#9650; {difference} more" if difference > 0 else f"&#9660; {-difference} fewer"
 
 
+def trend(rows, counts):
+    """Line graph of recent counts, with the warning level as a dashed line."""
+    top = max(counts + [config.THRESHOLD])
+    x = lambda i: 40 + i * 540 / max(len(counts) - 1, 1)
+    y = lambda c: 170 - c * 150 / top
+    line = " ".join(f"{x(i):.0f},{y(c):.0f}" for i, c in enumerate(counts))
+    dots = "".join(
+        f"<circle cx='{x(i):.0f}' cy='{y(c):.0f}' r='5' style='fill:{colour(c)}'>"
+        f"<title>{r['time'].replace('T', ' ')}: {c}</title></circle>"
+        for i, (r, c) in enumerate(zip(rows, counts)))
+    if len(counts) < 2:
+        word = "Upload one more photo to see a trend."
+    elif counts[-1] > counts[-2]:
+        word = "Up since the last photo."
+    elif counts[-1] < counts[-2]:
+        word = "Down since the last photo."
+    else:
+        word = "Same as the last photo."
+    limit = y(config.THRESHOLD)
+    return (
+        "<svg viewBox='0 0 600 190' width='100%' role='img' aria-label='Insect count trend' "
+        "style='fill:currentColor;font-size:12px'>"
+        f"<line x1='40' x2='580' y1='170' y2='170' stroke='#8886'/><text x='8' y='174'>0</text>"
+        f"<text x='8' y='24'>{top}</text>"
+        f"<line x1='40' x2='580' y1='{limit:.0f}' y2='{limit:.0f}' stroke='#c83a32' stroke-dasharray='6 5'/>"
+        f"<polyline pathLength='1' points='{line}' fill='none' stroke='#2aa45c' stroke-width='3'/>{dots}</svg>"
+        f"<small>{word} Red dashed line: warning level ({config.THRESHOLD}). Oldest on the left.</small>")
+
+
+def bars(rows, counts):
+    top = max(counts + [1])
+    columns = "".join(
+        f"<div title='{r['time'].replace('T', ' ')}: {c}' style='height:{c * 100 // top}%;background:{colour(c)}'></div>"
+        for r, c in zip(rows, counts))
+    return (f"<div class='chart'>{columns}</div>"
+            "<small>One bar for each photo. Red means warning. Oldest on the left.</small>")
+
+
 def tools():
     ready = bool(os.getenv("TG_TOKEN") and os.getenv("TG_CHAT_ID"))
     state = "Set up" if ready else "Not set up yet"
     return (
-        "<div class='card'><h2>Storage conditions</h2>"
+        "<div class='card' id='settings'><h2>Storage conditions</h2>"
         "<label>Temperature &deg;C<input type='number' id='temp' step='0.1'></label>"
         "<label>Humidity %<input type='number' id='hum' min='0' max='100'></label>"
         "<div id='climate'></div><small>A simple guide, not a measurement of insects.</small></div>"
@@ -162,30 +315,30 @@ def page():
         body = "<div class='card'>No readings yet. Upload a photo.</div>"
     else:
         counts = [int(r["count"]) for r in rows]
-        now, top = counts[-1], max(counts + [1])
+        now = counts[-1]
         level, advice, shade = risk(now)
-        bars = "".join(
-            f"<div title='{r['time'].replace('T', ' ')}: {c}' "
-            f"style='height:{c * 100 // top}%;background:{colour(c)}'></div>"
-            for r, c in zip(rows, counts))
         table = "".join(
             f"<tr><td>{r['time'].replace('T', ' ')}</td><td>{c}</td>"
             f"<td style='color:{colour(c)}'>{'Warning' if c >= config.THRESHOLD else 'Normal'}</td></tr>"
             for r, c in list(zip(rows, counts))[::-1][:8])
         body = (
-            f"<div class='status' style='background:{shade}'>{level}: {advice}</div><div class='grid'>"
+            f"<div class='status{' danger' if level == 'Danger' else ''}' style='background:{shade}'>{level}: {advice}</div>"
+            f"<div class='grid'>"
             + card("Latest count", now) + card("Since last photo", change(counts))
             + card("Highest (recent)", max(counts))
             + card("Average (recent)", f"{sum(counts) / len(counts):.1f}")
             + card("Warning level", config.THRESHOLD)
             + "</div><div class='card'><h2>Latest photo</h2><img src='/latest.jpg' alt='Latest sample'></div>"
-            f"<div class='card'><h2>Count trend</h2><div class='chart'>{bars}</div></div>"
+            "<div class='graphs' id='history'>"
+            f"<div class='card'><h2>Counts per photo (bar graph)</h2>{bars(rows, counts)}</div>"
+            f"<div class='card'><h2>Count trend (line graph)</h2>{trend(rows, counts)}</div></div>"
             "<div class='card'><h2>Recent readings</h2><table><tr><th>Time</th><th>Count</th>"
             f"<th>Status</th></tr>{table}</table></div>")
     return ("<!doctype html><meta charset='utf-8'>"
             "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-            f"<title>Grain Pest Monitor</title><style>{STYLE}</style>"
-            "<main><h1>Grain Pest Monitor</h1><small>Stored rice and wheat</small>"
+            f"<title>Grain Pest Monitor</title><style>{STYLE}</style>{INTRO}"
+            "<nav><a href='#home'><span>&#127968;</span> Home</a><a href='#scan'><span>&#128247;</span> Scan</a><a href='#history'><span>&#128200;</span> History</a><a href='#settings'><span>&#9881;&#65039;</span> Settings</a></nav>"
+            "<main><h1 id='home'>Grain Pest Monitor</h1><small>Stored rice and wheat</small>"
             f"{UPLOAD}{body}{tools()}</main>{SCRIPT}")
 
 
