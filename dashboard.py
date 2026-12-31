@@ -178,8 +178,8 @@ for (const link of links) link.addEventListener('click', () => {
   }
   if (link.hash === '#settings') {
     const first = document.getElementById('settings');
-    const second = first.nextElementSibling, third = second.nextElementSibling;
-    move([first, second, third, third.nextElementSibling], 'translateX(40px)');
+    const all = [...first.parentElement.children];
+    move(all.slice(all.indexOf(first)), 'translateX(40px)');
   }
 });
 // The phone number is saved only in this browser, never in the code.
@@ -263,7 +263,17 @@ addEventListener('beforeprint', () => {
 });
 addEventListener('afterprint', () => printing = false);
 document.getElementById('pdf').onclick = () => window.print();
-setInterval(() => { if (!busy && !stream && !printing && ![temp, hum, number].includes(document.activeElement)) location.reload(); }, 10000);
+// Warning level setting.
+const level = document.getElementById('level');
+document.getElementById('save').onclick = async () => {
+  const note = document.getElementById('saved');
+  try {
+    const reply = await fetch('/settings', {method: 'POST', headers: {'X-Upload': '1'}, body: level.value});
+    if (reply.ok) location.reload();
+    else note.textContent = 'Type a whole number from 1 to 1000.';
+  } catch (error) { note.textContent = 'Is the dashboard still running?'; }
+};
+setInterval(() => { if (!busy && !stream && !printing && ![temp, hum, number, level].includes(document.activeElement)) location.reload(); }, 10000);
 </script>"""
 
 
@@ -384,11 +394,30 @@ def bars(rows, counts):
             "<small>One bar for each photo. Red means warning. Oldest on the left.</small>")
 
 
+SETTINGS_FILE = "settings.txt"  # remembers the warning level after a restart
+
+
+def set_level(text):
+    """Changes the warning level. Returns False unless it is a whole number from 1 to 1000."""
+    if not (text.isascii() and text.isdigit() and 1 <= int(text) <= 1000):
+        return False
+    config.THRESHOLD = int(text)
+    return True
+
+
+if os.path.exists(SETTINGS_FILE):
+    with open(SETTINGS_FILE) as saved:
+        set_level(saved.read().strip())
+
+
 def tools():
     ready = bool(os.getenv("TG_TOKEN") and os.getenv("TG_CHAT_ID"))
     state = "Set up" if ready else "Not set up yet"
     return (
-        "<div class='card' id='settings'><h2>Storage conditions</h2>"
+        "<div class='card' id='settings'><h2>Warning level</h2>"
+        f"<label>Warn at this many insects <input type='number' id='level' min='1' max='1000' value='{config.THRESHOLD}'></label>"
+        "<button class='btn' id='save'>Save</button><small id='saved'></small></div>"
+        "<div class='card'><h2>Storage conditions</h2>"
         "<label>Temperature &deg;C<input type='number' id='temp' step='0.1'></label>"
         "<label>Humidity %<input type='number' id='hum' min='0' max='100'></label>"
         "<div id='climate'></div><small>A simple guide, not a measurement of insects.</small></div>"
@@ -464,6 +493,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(b"ok", "text/plain")
             return self.send_error(503)
         size = int(self.headers.get("Content-Length", 0))
+        if self.path == "/settings" and self.headers.get("X-Upload") == "1" and 0 < size <= 10:
+            text = self.rfile.read(size).decode(errors="ignore")
+            if not set_level(text):
+                return self.send_error(400)
+            with open(SETTINGS_FILE, "w") as f:
+                f.write(text)
+            return self.reply(b"ok", "text/plain")
         if self.path != "/upload" or self.headers.get("X-Upload") != "1" or not 0 < size <= 15_000_000:
             return self.send_error(400)
         try:
