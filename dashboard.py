@@ -681,17 +681,31 @@ def page():
             f"{UPLOAD}{body}{tools()}</main>{SCRIPT}")
 
 
-# Online hosts give the port in PORT. APP_PASSWORD locks the whole website.
+# Online hosts give the port in PORT. APP_PASSWORD protects every change; anyone can view.
 PORT = int(os.getenv("PORT", config.PORT))
 PASSWORD = os.getenv("APP_PASSWORD", "")
 
 
+SIGN_IN = """<a href='/login' style='position:fixed;top:12px;right:12px;z-index:60;padding:9px 16px;border-radius:99px;
+background:#f2c14e;color:#2b2100;font:600 14px sans-serif;text-decoration:none'>Owner sign in</a>
+<script>
+(() => {
+  const send = window.fetch.bind(window);
+  window.fetch = async (url, options) => {
+    const reply = await send(url, options);
+    if (reply.status === 401) location.href = '/login';
+    return reply;
+  };
+})();
+</script>"""
+
+
 class Handler(BaseHTTPRequestHandler):
     def parse_request(self):
-        """Asks for the password before any page or action."""
+        """Asks for the password before changes. Viewing is public."""
         if not super().parse_request():
             return False
-        if not PASSWORD:
+        if not PASSWORD or (self.command != "POST" and self.path != "/login"):
             return True
         try:
             kind, coded = self.headers.get("Authorization", "").split(" ", 1)
@@ -700,6 +714,10 @@ class Handler(BaseHTTPRequestHandler):
                 return True
         except (ValueError, IndexError):
             pass
+        if self.command == "POST":  # read the upload first, so the browser gets the reply
+            size = self.headers.get("Content-Length", "0")
+            if size.isdigit() and int(size) <= 15_000_000:
+                self.rfile.read(int(size))
         self.send_response(401)
         self.send_header("WWW-Authenticate", 'Basic realm="Grain Pest Monitor", charset="UTF-8"')
         self.send_header("Content-Length", "0")
@@ -720,8 +738,13 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/history.csv" and os.path.exists(config.CSV_FILE):
             with open(config.CSV_FILE, "rb") as f:
                 self.reply(f.read(), "text/csv")
+        elif path == "/login":
+            self.send_response(303)
+            self.send_header("Location", "/")
+            self.end_headers()
         elif path == "/":
-            self.reply(page().encode(), "text/html; charset=utf-8")
+            html = page() + (SIGN_IN if PASSWORD else "")
+            self.reply(html.encode(), "text/html; charset=utf-8")
         else:
             self.send_error(404)
 
