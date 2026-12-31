@@ -23,7 +23,7 @@ main{max-width:960px;margin:auto;padding:20px}h1{margin:0}h2{font-size:16px;marg
 .big{font-size:32px;font-weight:700}.status{color:#fff;padding:14px 16px;border-radius:12px;margin-top:16px;font-weight:600}
 img{max-width:100%;border-radius:8px}.chart{display:flex;align-items:flex-end;gap:4px;height:140px}
 .chart div{flex:1;max-width:32px;min-height:2px;border-radius:3px 3px 0 0}
-.btn{display:inline-block;margin-right:12px;padding:12px 22px;border-radius:10px;border:0;
+[hidden]{display:none!important}.btn{display:inline-block;margin-right:12px;padding:12px 22px;border-radius:10px;border:0;
 background:linear-gradient(135deg,#2aa45c,#17693a);color:#fff;font-weight:600;cursor:pointer;
 box-shadow:0 4px 12px #1f8a4c55;transition:transform .15s,filter .15s}
 .btn:hover{transform:translateY(-2px);filter:brightness(1.1)}.btn:active{transform:scale(.96)}
@@ -52,7 +52,10 @@ input[type=number]{width:90px;padding:8px;margin:0 12px 8px 6px;border-radius:8p
 """
 
 UPLOAD = """<div class='card' id='scan'><h2>Check a photo</h2>
-<label class='btn'>&#128247; Upload grain photo<input class='file' type='file' id='file' accept='image/jpeg,image/png'></label> <small id='msg'>Choose a JPG or PNG</small></div>"""
+<label class='btn'>&#128247; Upload grain photo<input class='file' type='file' id='file' accept='image/jpeg,image/png'></label> <small id='msg'>Choose a JPG or PNG</small></div>
+<div class='card'><h2>Live camera</h2>
+<button class='btn' id='start'>Start camera</button><button class='btn' id='snap' hidden>Check this view</button><button class='btn' id='stop' hidden>Stop camera</button>
+<label> Camera <select id='pick' style='padding:8px;border-radius:8px'><option value=''>Default</option></select></label> <small id='cam'></small><video id='video' autoplay playsinline muted hidden style='width:100%;max-width:640px;display:block;margin-top:12px;border-radius:8px'></video></div>"""
 
 SCRIPT = """<script>
 const input = document.getElementById('file'), msg = document.getElementById('msg');
@@ -184,7 +187,70 @@ document.getElementById('call').onclick = () => {
   note.textContent = ' Opening your calling app...';
   location.href = 'tel:' + digits;
 };
-setInterval(() => { if (!busy && ![temp, hum, number].includes(document.activeElement)) location.reload(); }, 10000);
+// Live camera: the picture is sent to the same check as an uploaded photo.
+const video = document.getElementById('video'), note = document.getElementById('cam');
+const start = document.getElementById('start'), snap = document.getElementById('snap'), stop = document.getElementById('stop');
+let stream = null;
+const show = on => { start.hidden = on; snap.hidden = stop.hidden = video.hidden = !on; };
+const pick = document.getElementById('pick');
+async function listCameras() {
+  let saved = '';
+  try { saved = localStorage.getItem('camid') || ''; } catch (error) {}
+  const cameras = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.deviceId);
+  if (!cameras.length) return;  // names appear after camera access is allowed
+  pick.replaceChildren(...cameras.map((d, i) => new Option(d.label || 'Camera ' + (i + 1), d.deviceId)));
+  const active = stream?.getVideoTracks()[0].getSettings().deviceId;
+  pick.value = active || (cameras.some(d => d.deviceId === saved) ? saved : cameras[0].deviceId);
+}
+listCameras().catch(() => {});
+pick.onchange = () => {
+  try { localStorage.setItem('camid', pick.value); } catch (error) {}
+  if (stream) { stop.onclick(); start.onclick(); }
+};
+start.onclick = async () => {
+  let id = pick.value;
+  try { id = id || localStorage.getItem('camid'); } catch (error) {}
+  try {
+    let missing = false;
+    try {  // "exact" makes the browser open the chosen camera, not its default one
+      stream = await navigator.mediaDevices.getUserMedia({video: id ? {deviceId: {exact: id}} : true});
+    } catch (error) {
+      if (!id) throw error;
+      stream = await navigator.mediaDevices.getUserMedia({video: true});
+      missing = true;
+    }
+    video.srcObject = stream;
+    note.textContent = missing ? 'Could not open that camera, so another one is showing.' : '';
+    show(true);
+    await listCameras();
+  } catch (error) { note.textContent = 'Camera not available. Allow camera access in the browser.'; }
+};
+stop.onclick = () => {
+  stream?.getTracks().forEach(track => track.stop());
+  stream = null;
+  show(false);
+};
+snap.onclick = () => {
+  if (!video.videoWidth) return;
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext('2d').drawImage(video, 0, 0);
+  note.textContent = 'Checking...';
+  snap.disabled = true;
+  canvas.toBlob(async picture => {
+    try {
+      const reply = await fetch('/upload', {method: 'POST', headers: {'X-Upload': '1'}, body: picture});
+      if (reply.ok) { try { sessionStorage.setItem('camera', '1'); } catch (error) {} location.reload(); return; }
+      note.textContent = 'Could not check it. Look at the terminal.';
+    } catch (error) { note.textContent = 'Is the dashboard still running?'; }
+    snap.disabled = false;
+  }, 'image/jpeg', 0.92);
+};
+try {  // turn the camera back on after the page reloads with a new result
+  if (sessionStorage.getItem('camera')) { sessionStorage.removeItem('camera'); start.click(); }
+} catch (error) {}
+setInterval(() => { if (!busy && !stream && ![temp, hum, number].includes(document.activeElement)) location.reload(); }, 10000);
 </script>"""
 
 
