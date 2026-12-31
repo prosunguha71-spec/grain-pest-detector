@@ -2,22 +2,32 @@
 
 A camera watches a small sample box or trap placed in stored rice or wheat. The software counts insects, keeps a history and sends an early warning.
 
-## How it is used
-1. Put the box or trap in the grain store.
-2. The camera takes a photo every few minutes.
-3. The software counts insects and saves the result.
-4. If the count is high or rising, you get an alert and check the grain.
+## Features
+- Counts insects in an uploaded photo or a camera view, using a trained model
+- Safe, Watch or Danger status, with a warning level you can change
+- Bar graph, line graph, recent readings, history download and PDF report
+- Telegram message and Telegram voice call alerts
+- Temperature and humidity guide (a simple rule, not a measurement)
+- Opening animation, menu bar and motion effects
 
-## Run on a laptop (Python 3 needed)
-Open a terminal in this folder:
-
+## Run it (Windows PowerShell, Python 3)
     pip install -r requirements.txt
-    python make_sample.py
-    python main.py --image sample.jpg
     python dashboard.py
 
 Open http://localhost:8000. Press Ctrl+C to stop.
-For live webcam checks, run `python main.py --every 10` in a second terminal.
+
+Optional settings. Enter them in the terminal before starting, and never put keys in the code:
+
+| Setting | Used for |
+|---|---|
+| ROBOFLOW_API_KEY | Trained model (without it, basic dark-spot mode) |
+| TG_TOKEN and TG_CHAT_ID | Telegram messages |
+| CALL_USER | Telegram voice call to your @username, through CallMeBot |
+
+Example: `$env:CALL_USER = "@your_username"`
+
+The trained model needs internet and access to the author's Roboflow project. To use your own model, change ROBOFLOW_MODEL in config.py.
+
 Test the code with `python test_project.py`.
 
 ## Files
@@ -28,28 +38,22 @@ Test the code with `python test_project.py`.
 | camera.py | Takes pictures |
 | detector.py | Counts insects |
 | storage.py | Saves history |
-| alerts.py | Sends warnings |
-| dashboard.py | Web page |
-| train.py | Trains the AI model |
-| make_sample.py | Test picture |
+| alerts.py | Messages and calls |
+| dashboard.py | Web dashboard |
+| train.py | Trains a model |
+| make_sample.py | Makes a test picture |
 | test_project.py | Automatic tests |
 
-## Phone alerts (optional)
-Set TG_TOKEN and TG_CHAT_ID from a Telegram bot.
-
 ## Limitations
-Without a trained model, any small dark object is counted. For real use, label insect photos, run train.py, then use `python main.py --model best.pt`.
+- It can give false counts on unfamiliar pictures, and basic mode counts any small dark object.
+- Accuracy has not been checked against manual counts on real stored grain.
+- The hardware (Raspberry Pi, camera and box) is not built yet.
 
-## Screenshot
-![Dashboard](screenshot.png)
+## Earlier screenshots
+![Dashboard screenshot](screenshot.png)
+![Dashboard screenshot](screenshot2.png)
 
-Upload a photo on the dashboard to check it. Tested on simulated images only.
-
-## Screenshots
-![Detection](screenshot.png)
-![History](screenshot2.png)
-
-Tested on simulated images only.
+Taken with simulated images, before the new design.
 
 ## Trained model result
 ![Model result](model-result.jpg)
