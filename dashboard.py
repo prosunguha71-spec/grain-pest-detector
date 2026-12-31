@@ -355,12 +355,12 @@ INTRO = """<style>
 #intro{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;
 background:radial-gradient(circle,#135c40,#04170e 75%);color:#fff;animation:leave .6s 2.4s forwards}
 #intro .logo{width:110px;height:110px;margin:0;animation:zoom 1.2s ease-out}
-#intro b{font-size:28px;animation:zoom 1s .3s backwards}#intro i{position:absolute;width:6px;height:12px;border-radius:50%;background:#e9f7d0;opacity:0;animation:rise 2.4s ease-out}
+#intro b{font-size:28px;animation:zoom 1s .3s backwards}#intro i{position:absolute;width:6px;height:12px;border-radius:50%;background:#e9f7d0;opacity:0;animation:floatup 2.4s ease-out}
 #intro .load{width:200px;height:4px;background:#fff3;border-radius:4px;overflow:hidden}
 #intro .load div{height:100%;background:#5ee0a0;transform-origin:left;animation:fill 2.3s ease-out forwards}
 #skip{position:absolute;bottom:40px;background:none;border:1px solid #fff6;color:#fff;border-radius:99px;padding:8px 22px;cursor:pointer}
 @keyframes zoom{from{opacity:0;transform:scale(.6)}}@keyframes fill{from{transform:scaleX(0)}}
-@keyframes rise{30%{opacity:.8}to{transform:translateY(-140px) rotate(60deg)}}@keyframes leave{to{opacity:0;visibility:hidden}}
+@keyframes floatup{30%{opacity:.8}to{transform:translateY(-140px) rotate(60deg)}}@keyframes leave{to{opacity:0;visibility:hidden}}
 @media(prefers-reduced-motion:reduce){#intro{display:none}}
 </style><div id='intro'>""" + "".join(
     f"<i style='left:{8 + n * 7}%;top:{45 + n * 31 % 45}%;animation-delay:{n % 5 / 8}s'></i>" for n in range(13)
@@ -619,7 +619,7 @@ html body nav a{color:#eafff2}html body nav a.on{background:#2ee57f;color:#04170
 html body nav #mute,html body nav #theme{color:#eafff2;border-color:#5ee0a066}}
 </style>
 <script>
-try { document.documentElement.dataset.theme = localStorage.getItem('theme') || 'light'; } catch (error) {}
+try { document.documentElement.dataset.theme = sessionStorage.getItem('theme') || 'dark'; } catch (error) {}
 addEventListener('DOMContentLoaded', () => {
   const button = document.createElement('button');
   button.id = 'theme';
@@ -627,7 +627,7 @@ addEventListener('DOMContentLoaded', () => {
   button.onclick = () => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
-    try { localStorage.setItem('theme', next); } catch (error) {}
+    try { sessionStorage.setItem('theme', next); } catch (error) {}
     label();
   };
   label();
