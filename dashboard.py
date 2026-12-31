@@ -104,18 +104,40 @@ function clickSound() {
 }
 input.onclick = () => { busy = true; clickSound(); };
 input.oncancel = () => busy = false;
-input.onchange = async () => {
-  if (!input.files.length) return;
+async function send(file) {
+  if (!file || !['image/jpeg', 'image/png'].includes(file.type)) { msg.textContent = 'Please choose a JPG or PNG picture.'; return; }
   busy = true;
+  const card = document.getElementById('scan'), preview = new Image(), bar = document.createElement('div');
+  preview.id = 'preview'; preview.alt = 'Selected picture'; preview.src = URL.createObjectURL(file);
+  bar.className = 'working';
+  card.querySelectorAll('#preview, .working').forEach(el => el.remove());
+  card.append(preview, bar);
   msg.textContent = 'Checking...';
   try {
-    const reply = await fetch('/upload', {method: 'POST', headers: {'X-Upload': '1'}, body: input.files[0]});
-    if (reply.ok) location.reload();
-    else msg.textContent = 'Could not check that picture. Look at the terminal.';
+    const reply = await fetch('/upload', {method: 'POST', headers: {'X-Upload': '1'}, body: file});
+    if (reply.ok) { location.reload(); return; }
+    msg.textContent = 'Could not check that picture. Look at the terminal.';
   } catch (error) {
     msg.textContent = 'Upload failed. Is the dashboard still running?';
   }
+  bar.remove();
   busy = false;
+}
+input.onchange = () => input.files.length && send(input.files[0]);
+const drop = document.getElementById('scan');
+msg.textContent = 'Choose or drag a JPG or PNG here';
+drop.ondragover = event => { event.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = event => { event.preventDefault(); drop.classList.remove('over'); send(event.dataTransfer.files[0]); };
+// History search and filter.
+const find = document.getElementById('find'), only = document.getElementById('only');
+if (find) find.oninput = only.onchange = () => {
+  let count = 0;
+  for (const row of find.closest('.card').querySelectorAll('tr[data-level]')) {
+    row.hidden = !(row.cells[0].textContent.includes(find.value.trim()) && (!only.value || row.dataset.level === only.value));
+    count += !row.hidden;
+  }
+  document.getElementById('shown').textContent = count + ' shown';
 };
 // Count up and slide in only when the readings change, not on every refresh.
 try {
@@ -273,36 +295,78 @@ document.getElementById('save').onclick = async () => {
     else note.textContent = 'Type a whole number from 1 to 1000.';
   } catch (error) { note.textContent = 'Is the dashboard still running?'; }
 };
-setInterval(() => { if (!busy && !stream && !printing && ![temp, hum, number, level].includes(document.activeElement)) location.reload(); }, 10000);
+// Round quick-action buttons reuse the controls further down the page.
+for (const button of document.querySelectorAll('[data-go]')) button.onclick = () => {
+  const target = document.getElementById(button.dataset.go);
+  if (button.dataset.go === 'scan') { target.scrollIntoView(); return; }
+  if (button.dataset.go === 'number') { target.scrollIntoView({block: 'center'}); target.focus(); return; }
+  if (button.dataset.go === 'start') target.closest('.card').scrollIntoView({block: 'center'});
+  if (!target.hidden) target.click();
+};
+// Button sounds, made by the browser itself (no sound files), with an on/off switch.
+const mute = document.getElementById('mute');
+let quiet = false, audio;
+try { quiet = localStorage.getItem('quiet') === '1'; } catch (error) {}
+const label = () => mute.textContent = quiet ? '\U0001F507 Sound off' : '\U0001F50A Sound on';
+label();
+function beep(pitch) {
+  if (quiet) return;
+  audio = audio || new AudioContext();
+  const tone = audio.createOscillator(), volume = audio.createGain(), now = audio.currentTime;
+  tone.frequency.setValueAtTime(pitch, now);
+  tone.frequency.exponentialRampToValueAtTime(pitch * 1.6, now + 0.08);
+  volume.gain.setValueAtTime(0.12, now);
+  volume.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+  tone.connect(volume).connect(audio.destination);
+  tone.start(now);
+  tone.stop(now + 0.16);
+}
+mute.onclick = () => {
+  quiet = !quiet;
+  try { localStorage.setItem('quiet', quiet ? '1' : '0'); } catch (error) {}
+  label();
+};
+addEventListener('click', event => {
+  if (event.target.tagName !== 'INPUT' && event.target.closest('button, .btn, nav a')) beep(event.target.closest('nav') ? 520 : 420);
+});
+// Cards further down slide up the first time they scroll into view.
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  const reveal = new IntersectionObserver(entries => entries.forEach(entry => {
+    const card = entry.target;
+    if (!card.dataset.seen) { card.dataset.seen = 'yes'; if (entry.isIntersecting) return reveal.unobserve(card); }
+    if (!entry.isIntersecting) return;
+    card.animate([{opacity: 0, transform: 'translateY(40px)'}, {opacity: 1, transform: 'none'}], {duration: 600, easing: 'ease-out'});
+    reveal.unobserve(card);
+  }), {threshold: 0.15});
+  document.querySelectorAll('.card').forEach(card => reveal.observe(card));
+}
+setInterval(() => { if (!busy && !stream && !printing && !find?.value && !only?.value && document.activeElement !== only && ![temp, hum, number, level].includes(document.activeElement)) location.reload(); }, 10000);
 </script>"""
 
 
 # Opening animation: shown once per browser tab, click to skip.
+LOGO = "<svg class='logo' viewBox='0 0 64 64' aria-hidden='true'><rect width='64' height='64' rx='18' fill='#0f4d34'/><path d='M12 22V12h10M42 12h10v10M52 42v10H42M22 52H12V42' fill='none' stroke='#5ee0a0' stroke-width='4' stroke-linecap='round'/><ellipse cx='30' cy='35' rx='9' ry='17' transform='rotate(32 30 35)' fill='#fff'/><path d='M34 24c1-9 8-12 16-10-1 9-7 13-16 10z' fill='#5ee0a0'/></svg>"
+
+# Opening animation: shown once per browser tab, with a skip button.
 INTRO = """<style>
-#intro{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;
-background:#0f2418;color:#f3ead2;cursor:pointer;animation:leave .5s 2.6s forwards}
-#intro h1{margin:22px 0 14px;font-size:30px;text-align:center}
-.sack{position:relative;width:180px;height:120px;overflow:hidden;border-radius:14px;border:2px solid #f3ead255}
-.sack i{position:absolute;width:22px;height:9px;border-radius:50%;background:#e8d9a8}
-.sack b{position:absolute;left:104px;top:62px;width:12px;height:17px;border-radius:50%;background:#7a4a24;
-animation:found .3s 1.4s forwards}
-.sack em{position:absolute;left:0;right:0;top:0;height:3px;background:#5ee08f;box-shadow:0 0 14px #5ee08f;
-animation:scan 2s ease-in-out forwards}
-.load{width:180px;height:5px;background:#ffffff22;border-radius:3px;overflow:hidden}
-.load div{height:100%;background:#5ee08f;transform-origin:left;animation:fill 2.5s ease-out forwards}
-@keyframes scan{from{top:0}to{top:117px}}@keyframes fill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
-@keyframes found{to{box-shadow:0 0 0 3px #ff6b5e}}@keyframes leave{to{opacity:0;visibility:hidden}}
+.logo{width:44px;height:44px;vertical-align:middle;margin-right:10px}
+#intro{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;
+background:radial-gradient(circle,#135c40,#04170e 75%);color:#fff;animation:leave .6s 2.4s forwards}
+#intro .logo{width:110px;height:110px;margin:0;animation:zoom 1.2s ease-out}
+#intro b{font-size:28px;animation:zoom 1s .3s backwards}#intro i{position:absolute;width:6px;height:12px;border-radius:50%;background:#e9f7d0;opacity:0;animation:rise 2.4s ease-out}
+#intro .load{width:200px;height:4px;background:#fff3;border-radius:4px;overflow:hidden}
+#intro .load div{height:100%;background:#5ee0a0;transform-origin:left;animation:fill 2.3s ease-out forwards}
+#skip{position:absolute;bottom:40px;background:none;border:1px solid #fff6;color:#fff;border-radius:99px;padding:8px 22px;cursor:pointer}
+@keyframes zoom{from{opacity:0;transform:scale(.6)}}@keyframes fill{from{transform:scaleX(0)}}
+@keyframes rise{30%{opacity:.8}to{transform:translateY(-140px) rotate(60deg)}}@keyframes leave{to{opacity:0;visibility:hidden}}
 @media(prefers-reduced-motion:reduce){#intro{display:none}}
-</style>
-<div id='intro'><div class='sack'>
-<i style='left:14px;top:18px;rotate:25deg'></i><i style='left:62px;top:12px;rotate:-20deg'></i><i style='left:118px;top:22px;rotate:40deg'></i>
-<i style='left:30px;top:52px;rotate:-35deg'></i><i style='left:72px;top:44px;rotate:10deg'></i><i style='left:140px;top:58px;rotate:-15deg'></i>
-<i style='left:16px;top:88px;rotate:15deg'></i><i style='left:66px;top:84px;rotate:-40deg'></i><i style='left:132px;top:92px;rotate:30deg'></i>
-<b></b><em></em></div><h1>Grain Pest Monitor</h1><div class='load'><div></div></div></div>
+</style><div id='intro'>""" + "".join(
+    f"<i style='left:{8 + n * 7}%;top:{45 + n * 31 % 45}%;animation-delay:{n % 5 / 8}s'></i>" for n in range(13)
+) + LOGO + """<b>Grain Pest Monitor</b><span>Intelligent Grain Protection</span><div class='load'><div></div></div><button id='skip'>Skip</button></div>
 <script>
 (() => {
   const intro = document.getElementById('intro');
-  intro.onclick = () => intro.remove();
+  document.getElementById('skip').onclick = () => intro.remove();
   try {
     if (sessionStorage.getItem('intro')) intro.remove();
     sessionStorage.setItem('intro', '1');
@@ -432,36 +496,184 @@ def tools():
         "<small>Opens in Excel</small></div>")
 
 
+# Look and feel: soft sky background, dark summary card, round actions, floating menu.
+THEME = """.hero,.actions,#mute{display:none}
+@media screen{
+@import url('https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;500;700&display=swap');
+}
+@media screen{
+:root{color-scheme:dark;--bg:#04170e;--card:#0b2a1b;--text:#eafff2;--muted:#8fb3a0;--ok:#1fbf6a;--bad:#e0524a}
+body,button{font-family:'Inter Tight',Segoe UI,sans-serif}
+body{background:radial-gradient(900px 600px at 75% 0,#14663f,transparent),repeating-linear-gradient(115deg,transparent 0 180px,#3dff9a0a 182px,transparent 190px),#04170e;background-attachment:fixed}
+main{display:flex;flex-direction:column;max-width:980px;margin:0 auto;padding:16px}
+main>h1,main>small{order:-3}main>div:has(#pdf){display:none}h1{font-size:20px;color:#35e58a;margin:6px 0 0}
+.card{border:1px solid #35e58a26;border-radius:22px;box-shadow:0 14px 34px #0006;transition:border-color .25s}.card:hover{border-color:#35e58a80}
+.btn{border-radius:99px;background:#2ee57f;color:#04170e;font-weight:700;box-shadow:none}
+.hero{order:-2;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:16px;margin:26px 0 6px}
+.hero h2{margin:0;font-size:clamp(44px,8vw,84px);line-height:1;font-weight:300;letter-spacing:-2px}
+.hero h2 span{display:block}.hero h2 span+span{color:#a9d9bd}
+.hero b{display:block;font-size:72px;font-weight:500;color:#35e58a;line-height:1}
+.go{width:104px;height:104px;border-radius:50%;border:0;background:#fff;color:#04170e;font-weight:700;cursor:pointer;animation:float 3s ease-in-out infinite}
+.fresh .hero h2 span{animation:up .8s cubic-bezier(.2,.8,.2,1) backwards}.fresh .hero h2 span:nth-child(2){animation-delay:.15s}.fresh .hero h2 span:nth-child(3){animation-delay:.3s}
+@keyframes up{from{opacity:0;transform:translateY(50px)}}@keyframes float{50%{transform:translateY(-8px)}}
+.actions{display:flex;order:-1;justify-content:space-around;margin-top:20px;gap:8px}
+.actions button{background:none;border:0;cursor:pointer;color:var(--text);font-weight:600}
+.actions i{display:grid;place-items:center;width:62px;height:62px;margin:0 auto 6px;border-radius:50%;font-style:normal;font-size:23px;border:1px solid #35e58a66;transition:.2s}
+.actions button:hover i{background:#2ee57f;transform:translateY(-4px) scale(1.06)}
+nav{background:#04170ed9;backdrop-filter:blur(10px);box-shadow:none;border-bottom:1px solid #35e58a26}
+nav a{border:0;border-radius:99px}nav a.on{background:#2ee57f;color:#04170e}nav a.on::after{display:none}
+#mute{display:block;background:none;border:1px solid #35e58a66;color:var(--text);border-radius:99px;padding:6px 14px;cursor:pointer}
+}
+@media(prefers-reduced-motion:reduce){.go,.fresh .hero h2 span{animation:none!important}}"""
+
+
+BRAND = """@media screen{
+:root{color-scheme:light;--bg:#eef8f2;--card:#ffffffd9;--text:#0d2b1f;--muted:#55705f;--ok:#17804f;--bad:#c4403a}
+body{background:linear-gradient(160deg,#f8fdfa,#dff2e7) fixed;color:var(--text)}
+.card{backdrop-filter:blur(12px);border:1px solid #fff;box-shadow:0 10px 30px #0f4d3418}
+nav{background:#ffffffee;border:1px solid #0f4d3422}nav a.on{background:#0f4d34;color:#fff}
+.btn{background:#0f4d34;color:#fff}.actions i{background:#fff}.actions button:hover i{background:#bdf0d5}
+#mute{color:var(--text);border-color:#0f4d3455}
+h1{color:#0f4d34!important}
+.hero{background:linear-gradient(135deg,#0f4d34,#04170e)!important;color:#eafff2!important;border-radius:28px;padding:28px}
+.hero h2 span{color:#fff!important}.hero h2 span+span{color:#a9e8c6!important}.hero h2{font-size:clamp(30px,6vw,52px)!important}}
+#scan.over{outline:3px dashed #17804f}#preview{display:block;max-width:220px;max-height:160px;border-radius:12px;margin-top:12px}
+.working{height:6px;margin-top:10px;border-radius:6px;background:linear-gradient(90deg,#cdeedc,#17804f,#cdeedc);background-size:200%;animation:flow 1s linear infinite}
+@keyframes flow{to{background-position:-200%}}
+.filters input,.filters select{padding:8px;border-radius:10px;border:1px solid #8886;margin:0 8px 12px 0;font:inherit}
+.scroll{max-height:360px;overflow:auto}"""
+
+
+def history_card(everything):
+    """Searchable table of every saved reading, newest first."""
+    lines = ""
+    for r in everything[::-1][:500]:
+        count = int(r["count"])
+        level, _, shade = risk(count)
+        lines += (f"<tr data-level='{level}'><td>{r['time'].replace('T', ' ')}</td><td>{count}</td>"
+                  f"<td style='color:{shade}'><b>{level}</b></td></tr>")
+    return ("<div class='card'><h2>Detection history</h2><div class='filters'>"
+            "<input type='search' id='find' placeholder='Search date, e.g. 2026-12-31' aria-label='Search by date'>"
+            "<select id='only' aria-label='Filter by risk'><option value=''>All levels</option><option>Safe</option>"
+            "<option>Watch</option><option>Danger</option></select><small id='shown'></small></div>"
+            "<div class='scroll'><table><tr><th>Time</th><th>Count</th><th>Risk</th></tr>"
+            f"{lines}</table></div></div>")
+
+
+# Slow rice grains and leaves drifting behind the dashboard.
+BACKGROUND = """<style>
+#drift{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+#drift i{position:absolute;top:100%;width:11px;height:26px;border-radius:50%;background:#d9b866;opacity:.45;animation:drift linear infinite}
+#drift i:nth-child(3n){width:22px;height:22px;border-radius:0 100%;background:#2fae72;opacity:.3}
+@keyframes drift{to{transform:translate(60px,-120vh) rotate(300deg)}}
+@media print{#drift{display:none}}@media(prefers-reduced-motion:reduce){#drift{display:none}}
+</style><div id='drift' aria-hidden='true'>""" + "<i></i>" * 24 + """</div>
+<script>
+// Positions come from the clock, so the movement does not restart when the page refreshes.
+document.querySelectorAll('#drift i').forEach((el, n) => {
+  const seconds = 18 + n * 7 % 17;
+  el.style.left = (n * 41 % 100) + '%';
+  el.style.animationDuration = seconds + 's';
+  el.style.animationDelay = -((Date.now() / 1000 + n * 5.3) % seconds) + 's';
+});
+</script>"""
+
+
+# Light and dark switch. The choice is remembered in this browser.
+MODE = """<style>
+#theme{background:none;border:1px solid #8887;color:var(--text);border-radius:99px;padding:6px 14px;cursor:pointer;font:inherit}
+@media screen{
+:root[data-theme=dark]{color-scheme:dark;--bg:#06140e;--card:#0e2519e6;--text:#eafff2;--muted:#9bbcaa;--ok:#1fbf6a;--bad:#e0524a}
+[data-theme=dark] body{background:linear-gradient(160deg,#0a1f15,#030b07) fixed}
+[data-theme=dark] .card{border-color:#35e58a26;box-shadow:0 10px 30px #0008}
+[data-theme=dark] nav{background:#06140eee;border-color:#35e58a33}
+[data-theme=dark] nav a.on,[data-theme=dark] .btn{background:#2ee57f;color:#04170e}
+[data-theme=dark] .actions i{background:#0e2519}[data-theme=dark] .actions button:hover i{background:#1c5c3c}
+[data-theme=dark] h1{color:#a9e8c6!important}
+[data-theme=dark] #mute{color:var(--text)}
+select,.filters input{background:var(--card);color:var(--text)}}
+@media screen and (min-width:800px){
+body{padding-left:190px;padding-bottom:0}
+nav{position:fixed;top:0;bottom:0;left:0;right:auto;transform:none;width:190px;max-width:none;flex-direction:column;flex-wrap:nowrap;
+justify-content:flex-start;align-items:stretch;gap:8px;padding:20px 14px;border-radius:0;overflow-y:auto}
+nav a{display:flex;gap:10px;align-items:center;text-align:left;font-size:15px;padding:11px 14px}
+nav a span{display:inline;font-size:19px}
+#mute{margin-top:auto}}
+@media screen and (max-width:799px){nav{flex-wrap:wrap!important;width:96%!important;border-radius:22px!important}}
+@media screen{
+#settings,#settings~.card{background:#ffffff40;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);border:1px solid #17804f55;box-shadow:none}
+[data-theme=dark] #settings,[data-theme=dark] #settings~.card{background:#ffffff0a;border-color:#7dffb840;box-shadow:none}
+#settings~.card input,#settings input{background:transparent}
+.grid .card{background:#ffffff40;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);border:1px solid #17804f55;box-shadow:none}
+[data-theme=dark] .grid .card{background:#ffffff0a;border-color:#7dffb840;box-shadow:none}}
+@media screen{
+html body .card,html body #settings,html body nav{--text:#eafff2;--muted:#a9d4bd;--card:#0f3d2a;color:var(--text);color-scheme:dark;
+background:linear-gradient(135deg,#0f4d34,#04170e)!important;border-color:#5ee0a040!important}
+html body .card a.btn,html body .card .btn{background:#2ee57f;color:#04170e}
+html body .grid .card,html body #settings,html body #settings~.card{
+background:linear-gradient(135deg,#0f4d34b3,#04170eb3)!important;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);
+border:1px solid #5ee0a066!important;box-shadow:none;--muted:#e3f7ec}
+html body nav a{color:#eafff2}html body nav a.on{background:#2ee57f;color:#04170e}
+html body nav #mute,html body nav #theme{color:#eafff2;border-color:#5ee0a066}}
+</style>
+<script>
+try { document.documentElement.dataset.theme = localStorage.getItem('theme') || 'light'; } catch (error) {}
+addEventListener('DOMContentLoaded', () => {
+  const button = document.createElement('button');
+  button.id = 'theme';
+  const label = () => button.textContent = document.documentElement.dataset.theme === 'dark' ? '\\u2600\\uFE0F Light' : '\\uD83C\\uDF19 Dark';
+  button.onclick = () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('theme', next); } catch (error) {}
+    label();
+  };
+  label();
+  document.querySelector('nav').append(button);
+});
+</script>"""
+
+
 def page():
-    rows = storage.history()
+    everything = storage.history(10 ** 9)
+    rows = everything[-30:]
     if not rows:
         body = "<div class='card'>No readings yet. Upload a photo.</div>"
     else:
         counts = [int(r["count"]) for r in rows]
         now = counts[-1]
         level, advice, shade = risk(now)
-        table = "".join(
-            f"<tr><td>{r['time'].replace('T', ' ')}</td><td>{c}</td>"
-            f"<td style='color:{colour(c)}'>{'Warning' if c >= config.THRESHOLD else 'Normal'}</td></tr>"
-            for r, c in list(zip(rows, counts))[::-1][:8])
         body = (
+            f"<div class='hero'><h2><span>Find pests</span><span>before they</span><span>spread.</span></h2>"
+            "<button class='go' data-go='scan'>Explore!</button>"
+            f"<div><b>{now}</b>insects in latest photo</div></div>"
+            "<div class='actions'><button data-go='file'><i>&#10548;&#65039;</i>Upload</button><button data-go='start'><i>&#128247;</i>Camera</button>"
+            "<button data-go='pdf'><i>&#128196;</i>Report</button><button data-go='number'><i>&#128222;</i>Call</button></div>"
             f"<div class='status{' danger' if level == 'Danger' else ''}' style='background:{shade}'>{level}: {advice}</div>"
             f"<div class='grid'>"
             + card("Latest count", now) + card("Since last photo", change(counts))
             + card("Highest (recent)", max(counts))
             + card("Average (recent)", f"{sum(counts) / len(counts):.1f}")
             + card("Warning level", config.THRESHOLD)
+            + card("Total insects detected", sum(int(r["count"]) for r in everything))
+            + card("Total photos analysed", len(everything))
+            + card("Safe scans", sum(int(r["count"]) == 0 for r in everything))
+            + card("Danger scans", sum(int(r["count"]) >= config.THRESHOLD for r in everything))
+            + card("Latest scan", rows[-1]["time"][11:16])
             + "</div><div class='card'><h2>Latest photo</h2><img src='/latest.jpg' alt='Latest sample'></div>"
             "<div class='graphs' id='history'>"
             f"<div class='card'><h2>Counts per photo (bar graph)</h2>{bars(rows, counts)}</div>"
             f"<div class='card'><h2>Count trend (line graph)</h2>{trend(rows, counts)}</div></div>"
-            "<div class='card'><h2>Recent readings</h2><table><tr><th>Time</th><th>Count</th>"
-            f"<th>Status</th></tr>{table}</table></div>")
+            + history_card(everything)
+            + "<div class='card' id='reports'><h2>Reports</h2>"
+            f"<p>{len(everything)} photos analysed, {sum(int(r['count']) for r in everything)} insects counted. "
+            f"Latest scan: {rows[-1]['time'].replace('T', ' ')} ({level}).</p>"
+            "<button class='btn' data-go='pdf'>Save PDF report</button></div>")
     return ("<!doctype html><meta charset='utf-8'>"
             "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-            f"<title>Grain Pest Monitor</title><style>{STYLE}</style>{INTRO}"
-            "<nav><a href='#home'><span>&#127968;</span> Home</a><a href='#scan'><span>&#128247;</span> Scan</a><a href='#history'><span>&#128200;</span> History</a><a href='#settings'><span>&#9881;&#65039;</span> Settings</a></nav>"
-            "<main><h1 id='home'>Grain Pest Monitor</h1><small>Stored rice and wheat</small>"
+            f"<title>Grain Pest Monitor</title><style>{STYLE}{THEME}{BRAND}</style>{INTRO}{BACKGROUND}{MODE}"
+            "<nav><a href='#home'><span>&#127968;</span> Home</a><a href='#scan'><span>&#128247;</span> Scan</a><a href='#history'><span>&#128200;</span> History</a><a href='#reports'><span>&#128196;</span> Reports</a><a href='#settings'><span>&#9881;&#65039;</span> Settings</a><button id='mute'></button></nav>"
+            f"<main><h1 id='home'>{LOGO}Grain Pest Monitor</h1><small>Stored rice and wheat</small>"
             "<div><button class='btn' id='pdf' style='margin-top:12px'>&#128196; Save PDF report</button></div><small class='printonly' id='when'></small>"
             ""
             f"{UPLOAD}{body}{tools()}</main>{SCRIPT}")
