@@ -47,7 +47,8 @@ nav a.on::after{content:'';position:absolute;left:18%;right:18%;bottom:-8px;heig
 .play .chart div{transform-origin:bottom;animation:grow .8s ease-out backwards}@keyframes grow{from{transform:scaleY(0)}}
 .play polyline{stroke-dasharray:1;animation:draw 1.5s ease-out backwards}
 .play circle{animation:dot .4s 1.3s backwards}@keyframes dot{from{opacity:0}}@keyframes draw{from{stroke-dashoffset:1}}
-@media(prefers-reduced-motion:reduce){.danger,.fresh .card,.play .chart div,.play polyline,.play circle{animation:none}html{scroll-behavior:auto}}input[type=number]{width:90px;padding:8px;margin:0 12px 8px 6px;border-radius:8px;border:1px solid #8886;background:var(--card);color:var(--text)}
+@media(prefers-reduced-motion:reduce){.danger,.fresh .card,.play .chart div,.play polyline,.play circle{animation:none}html{scroll-behavior:auto}}input[type=tel]{width:200px;padding:8px;margin:0 12px 8px 6px;border-radius:8px;border:1px solid #8886;background:var(--card);color:var(--text)}
+input[type=number]{width:90px;padding:8px;margin:0 12px 8px 6px;border-radius:8px;border:1px solid #8886;background:var(--card);color:var(--text)}
 """
 
 UPLOAD = """<div class='card' id='scan'><h2>Check a photo</h2>
@@ -169,10 +170,21 @@ for (const link of links) link.addEventListener('click', () => {
   }
   if (link.hash === '#settings') {
     const first = document.getElementById('settings');
-    move([first, first.nextElementSibling, first.nextElementSibling.nextElementSibling], 'translateX(40px)');
+    const second = first.nextElementSibling, third = second.nextElementSibling;
+    move([first, second, third, third.nextElementSibling], 'translateX(40px)');
   }
 });
-setInterval(() => { if (!busy && ![temp, hum].includes(document.activeElement)) location.reload(); }, 10000);
+// The phone number is saved only in this browser, never in the code.
+const number = document.getElementById('number');
+try { number.value = localStorage.getItem('number') || ''; } catch (error) {}
+number.oninput = () => { try { localStorage.setItem('number', number.value); } catch (error) {} };
+document.getElementById('call').onclick = () => {
+  const digits = number.value.replace(/[^0-9+]/g, ''), note = document.getElementById('callmsg');
+  if (digits.replace('+', '').length < 3) { note.textContent = ' Type a phone number first.'; return; }
+  note.textContent = ' Opening your calling app...';
+  location.href = 'tel:' + digits;
+};
+setInterval(() => { if (!busy && ![temp, hum, number].includes(document.activeElement)) location.reload(); }, 10000);
 </script>"""
 
 
@@ -304,6 +316,9 @@ def tools():
         "<div class='card'><h2>Phone alerts</h2>"
         "<button class='btn' id='test'>Send test alert</button>"
         f"<small id='phone'>{state}</small></div>"
+        "<div class='card'><h2>Call for help</h2>"
+        "<label>Phone number <input type='tel' id='number' placeholder='Owner or pest control'></label> "
+        "<a class='btn' id='call'>&#128222; Call</a><small id='callmsg'></small></div>"
         "<div class='card'><h2>History</h2>"
         "<a class='btn' href='/history.csv' download>Download history</a>"
         "<small>Opens in Excel</small></div>")
