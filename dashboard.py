@@ -38,6 +38,11 @@ nav a:hover,nav a:focus-visible{transform:translateY(-2px);border-color:#2aa45c}
 nav a.on{background:linear-gradient(135deg,#2aa45c,#17693a);border-color:transparent;color:#fff}
 nav a.on::after{content:'';position:absolute;left:18%;right:18%;bottom:-8px;height:3px;border-radius:3px;background:#2aa45c;animation:line .35s ease-out}
 @keyframes line{from{transform:scaleX(0)}}
+.printonly{display:none}
+@media print{:root{color-scheme:light;--bg:#fff;--card:#fff;--text:#17211b;--muted:#555}
+*{animation:none!important;transition:none!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+nav,#intro,#scan,#video,.btn,main .card:has(#start),main .card:has(#temp),main .card:has(#test),main .card:has(#call),main .card:has([href='/history.csv']){display:none!important}
+.printonly{display:block}.card{break-inside:avoid;box-shadow:none;border:1px solid #ccc}img{max-height:320px}}
 .scanning{position:relative;overflow:hidden}
 .scanning::after{content:'';position:absolute;left:0;right:0;top:0;height:3px;background:#5ee08f;box-shadow:0 0 16px 4px #5ee08f;animation:sweep .7s ease-in-out 2 alternate forwards;opacity:.9}
 @keyframes sweep{to{top:calc(100% - 3px)}}
@@ -250,7 +255,15 @@ snap.onclick = () => {
 try {  // turn the camera back on after the page reloads with a new result
   if (sessionStorage.getItem('camera')) { sessionStorage.removeItem('camera'); start.click(); }
 } catch (error) {}
-setInterval(() => { if (!busy && !stream && ![temp, hum, number].includes(document.activeElement)) location.reload(); }, 10000);
+// PDF report: the browser's print window can save this page as a PDF.
+let printing = false;
+addEventListener('beforeprint', () => {
+  printing = true;
+  document.getElementById('when').textContent = 'Report made on ' + new Date().toLocaleString();
+});
+addEventListener('afterprint', () => printing = false);
+document.getElementById('pdf').onclick = () => window.print();
+setInterval(() => { if (!busy && !stream && !printing && ![temp, hum, number].includes(document.activeElement)) location.reload(); }, 10000);
 </script>"""
 
 
@@ -420,6 +433,8 @@ def page():
             f"<title>Grain Pest Monitor</title><style>{STYLE}</style>{INTRO}"
             "<nav><a href='#home'><span>&#127968;</span> Home</a><a href='#scan'><span>&#128247;</span> Scan</a><a href='#history'><span>&#128200;</span> History</a><a href='#settings'><span>&#9881;&#65039;</span> Settings</a></nav>"
             "<main><h1 id='home'>Grain Pest Monitor</h1><small>Stored rice and wheat</small>"
+            "<div><button class='btn' id='pdf' style='margin-top:12px'>&#128196; Save PDF report</button></div><small class='printonly' id='when'></small>"
+            ""
             f"{UPLOAD}{body}{tools()}</main>{SCRIPT}")
 
 
